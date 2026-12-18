@@ -34,6 +34,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://${MYSQL_HOST:-mysql}:${MYSQL_PORT:-3306}/${MYSQL_DATABASE:-food}?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC&connectTimeout=10000
       SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-food}
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD}
+      SPRING_APPLICATION_JSON: '{"management":{"metrics":{"distribution":{"percentiles-histogram":{"http.server.requests":true},"slo":{"http.server.requests":"100ms,250ms,500ms,1s,2s,5s"}}}}}'
     ports:
       - "${BACKEND_PORT:-8080}:8080"
     networks:

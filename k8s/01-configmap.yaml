@@ -9,3 +9,4 @@ data:
   MYSQL_DATABASE: "food"
   SERVER_PORT: "8080"
   SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/food?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC&connectTimeout=10000"
+  SPRING_APPLICATION_JSON: '{"management":{"metrics":{"distribution":{"percentiles-histogram":{"http.server.requests":true},"slo":{"http.server.requests":"100ms,250ms,500ms,1s,2s,5s"}}}}}'

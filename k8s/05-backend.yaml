@@ -33,6 +33,11 @@ spec:
                 configMapKeyRef:
                   name: food-config
                   key: SPRING_DATASOURCE_URL
+            - name: SPRING_APPLICATION_JSON
+              valueFrom:
+                configMapKeyRef:
+                  name: food-config
+                  key: SPRING_APPLICATION_JSON
             - name: SPRING_DATASOURCE_USERNAME
               valueFrom:
                 secretKeyRef:

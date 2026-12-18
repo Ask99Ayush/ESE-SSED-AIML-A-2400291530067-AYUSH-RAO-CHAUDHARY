@@ -194,7 +194,14 @@ This exposes `http_server_requests_seconds_count`, `http_server_requests_seconds
 ## Prometheus & Grafana Deployment Instructions
 
 1. Ensure Q1 manifests (`k8s/00-namespace.yaml` through `k8s/07-ingress.yaml`) are applied and running in namespace `food-ordering`.
-2. Apply updated backend configuration (`SPRING_APPLICATION_JSON` histogram buckets) and all monitoring manifests:
+2. Create the `grafana-secret` Kubernetes Secret directly from your local `.env` file (so no Grafana password is ever hardcoded in Git):
+   ```bash
+   kubectl create secret generic grafana-secret -n food-ordering \
+     --from-literal=GF_SECURITY_ADMIN_USER="$(grep '^GF_SECURITY_ADMIN_USER=' .env | cut -d= -f2-)" \
+     --from-literal=GF_SECURITY_ADMIN_PASSWORD="$(grep '^GF_SECURITY_ADMIN_PASSWORD=' .env | cut -d= -f2-)" \
+     --dry-run=client -o yaml | kubectl apply -f -
+   ```
+3. Apply updated backend configuration (`SPRING_APPLICATION_JSON` histogram buckets) and all monitoring manifests:
    ```bash
    kubectl apply -f k8s/01-configmap.yaml -f k8s/05-backend.yaml
    kubectl rollout status deployment/backend -n food-ordering
@@ -202,7 +209,7 @@ This exposes `http_server_requests_seconds_count`, `http_server_requests_seconds
    kubectl rollout status deployment/prometheus -n food-ordering
    kubectl rollout status deployment/grafana -n food-ordering
    ```
-3. Verify cluster monitoring resources:
+4. Verify cluster monitoring resources:
    ```bash
    kubectl get all -n food-ordering
    kubectl get pods -n food-ordering -o wide
@@ -227,7 +234,7 @@ kubectl port-forward -n food-ordering svc/grafana 13000:3000
 | Backend REST API & Health | `http://localhost:18080` | Health endpoint at `http://localhost:18080/health` |
 | Backend Prometheus Metrics | `http://localhost:18080/actuator/prometheus` | Scraped by Prometheus as `food-backend` |
 | Prometheus UI & API | `http://localhost:19090` | Targets page at `http://localhost:19090/targets` |
-| Grafana UI | `http://localhost:13000` | Default provisioned login in `k8s/monitoring/grafana-secret.yaml` (`admin` / `change-me-grafana`) |
+| Grafana UI | `http://localhost:13000` | Credentials stored in local `.env` (`GF_SECURITY_ADMIN_USER` / `GF_SECURITY_ADMIN_PASSWORD`) and applied to `grafana-secret` |
 
 ## Prometheus Target Verification
 

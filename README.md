@@ -1,3 +1,154 @@
+# Online Food Ordering System — Containerization & Deployment Guide
+
+## Application Architecture
+
+The Online Food Ordering System ("Campus Eats") is a three-tier containerized web application:
+
+- **Frontend (`frontend/`)**: Angular `18.2` standalone single-page application built with `@angular-devkit/build-angular:application` (`dist/food-ui/browser`) and served by **Nginx `1.27-alpine`** on port `80`. Browser code uses relative API paths (`/api/menu`, `/api/orders`), which Nginx reverse-proxies to `http://backend:8080/api/` (and `/actuator/` to `http://backend:8080/actuator/`).
+- **Backend (`backend/`)**: Java `17` / Spring Boot `3.3.5` REST API (`edu.lab:food-api:1.0.0`, executable JAR `food-api-1.0.0.jar`) running on port `8080` as non-root user `10001` (`appuser`) on `eclipse-temurin:17-jre-alpine`, with Spring Boot Actuator and Micrometer Prometheus registry enabled.
+- **Database (`mysql`)**: MySQL `8.0` storing data in a persistent volume (`mysql_data` in Docker Compose; `mysql-pvc` in Kubernetes). The backend connects via environment-configured JDBC (`SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`).
+
+```text
+Browser ──(HTTP :80)──▶ Nginx (frontend:80)
+                           ├── /          ──▶ Angular SPA (dist/food-ui/browser)
+                           ├── /api/      ──▶ Spring Boot (backend:8080/api/)
+                           └── /actuator/ ──▶ Spring Boot (backend:8080/actuator/)
+                                                 └── JDBC :3306 ──▶ MySQL 8.0 (mysql:3306/food)
+```
+
+## Prerequisites
+
+- **Docker Engine** (`24+`) and **Docker Compose v2** (`docker compose`)
+- Optional for cluster deployment: **Minikube** / **Kind** / **Kubernetes** and **`kubectl`**
+- Optional for registry publishing: **Docker Hub** (or another OCI container registry) account
+
+## Environment Configuration
+
+1. Copy the template environment file to a local `.env` file (do **not** commit `.env`):
+   ```bash
+   cp .env.example .env
+   ```
+2. Review and customize `.env` values if needed:
+
+| Variable | Default (`.env.example`) | Description |
+|---|---|---|
+| `MYSQL_HOST` | `mysql` | MySQL service hostname |
+| `MYSQL_PORT` | `3306` | MySQL service port |
+| `MYSQL_DATABASE` | `food` | Application database name |
+| `MYSQL_USER` | `food` | Application MySQL username |
+| `MYSQL_PASSWORD` | `change-me` | Application MySQL password |
+| `MYSQL_ROOT_PASSWORD` | `change-root-me` | MySQL root user password |
+| `BACKEND_PORT` | `8080` | Host port mapped to backend `:8080` |
+| `FRONTEND_PORT` | `80` | Host port mapped to frontend `:80` |
+| `DOCKER_REGISTRY` | `your-dockerhub-username` | Container registry namespace for pushing images |
+| `BACKEND_IMAGE` | `food-backend` | Backend image repository name |
+| `FRONTEND_IMAGE` | `food-frontend` | Frontend image repository name |
+| `IMAGE_TAG` | `1.0.0` | Image tag |
+
+> **Note on Frontend Dependencies:** `frontend/` currently does not include a `package-lock.json` file. `frontend/Dockerfile` runs `npm ci` automatically if a lockfile is present and falls back to `npm install` when absent. For strict bit-for-bit npm dependency reproducibility, generate and commit `frontend/package-lock.json`.
+
+## Docker Image Build Commands
+
+Build individual multi-stage images locally:
+
+```bash
+docker build --no-cache -t food-backend:1.0.0 ./backend
+docker build --no-cache -t food-frontend:1.0.0 ./frontend
+```
+
+## Docker Compose Commands
+
+Validate configuration, build images, and start the full stack:
+
+```bash
+docker compose config
+docker compose build
+docker compose up -d
+```
+
+If running without creating a `.env` file (using the placeholder template directly):
+
+```bash
+docker compose --env-file .env.example up -d
+```
+
+Inspect status and logs:
+
+```bash
+docker compose ps
+docker compose logs -f --tail=100
+```
+
+Stop containers (preserving `mysql_data` volume):
+
+```bash
+docker compose down
+```
+
+## Service URLs (Local Docker Compose)
+
+- **Frontend (Campus Eats UI):** `http://localhost/` (or `http://localhost:${FRONTEND_PORT}`)
+- **Frontend via Nginx API Proxy:** `http://localhost/api/menu`
+- **Backend Direct API:** `http://localhost:8080/` (or `http://localhost:${BACKEND_PORT}`)
+- **MySQL:** Internal Docker network only (`mysql:3306`, not published to the host)
+
+## API Endpoints Supported by the Code
+
+| Method | Endpoint | Source | Description |
+|---|---|---|---|
+| `GET` | `/api/menu` | `MenuController` | Returns the sample menu JSON list (Margherita Pizza, Veg Burger, Pasta Alfredo) |
+| `POST` | `/api/orders` | `MenuController` | Accepts `{"items": [...]}` and returns a demo order confirmation with generated `orderId` |
+| `GET` | `/api/health` | `MenuController` | Returns `{"status":"ok"}` |
+| `GET` | `/health` | `HealthController` | Returns `{"status":"ok"}` (used by Docker `HEALTHCHECK` and Kubernetes probes) |
+| `GET` | `/actuator/health` | Spring Boot Actuator | Actuator health status (`liveness` and `readiness` probes enabled) |
+| `GET` | `/actuator/info` | Spring Boot Actuator | Application info endpoint |
+| `GET` | `/actuator/prometheus` | Micrometer Prometheus | Prometheus-format application and HTTP metrics |
+
+## Health & Functional Verification
+
+```bash
+# 1. Frontend HTTP check
+curl -i http://localhost/
+
+# 2. Backend health & Actuator checks
+curl -s http://localhost:8080/health
+curl -s http://localhost:8080/actuator/health
+
+# 3. Menu retrieval through Nginx reverse proxy
+curl -s http://localhost/api/menu
+
+# 4. Demo order submission through Nginx reverse proxy
+curl -s -X POST http://localhost/api/orders \
+  -H "Content-Type: application/json" \
+  -d '{"items":[{"id":1,"name":"Margherita Pizza","price":249}]}'
+
+# 5. Prometheus metrics endpoint
+curl -s http://localhost/actuator/prometheus | head -n 20
+```
+
+## Image Tagging & Registry Push Instructions
+
+Tag and push both images to Docker Hub (replace `<username>` with your Docker Hub username):
+
+```bash
+docker login
+docker tag food-backend:1.0.0 <username>/food-backend:1.0.0
+docker tag food-frontend:1.0.0 <username>/food-frontend:1.0.0
+docker push <username>/food-backend:1.0.0
+docker push <username>/food-frontend:1.0.0
+```
+
+When deploying to Kubernetes with registry images, update `image:` in `k8s/05-backend.yaml` and `k8s/06-frontend.yaml` to `<username>/food-backend:1.0.0` and `<username>/food-frontend:1.0.0`.
+
+## Troubleshooting
+
+- **Port `80` or `8080` already in use:** Update `FRONTEND_PORT` or `BACKEND_PORT` in `.env` (for example `FRONTEND_PORT=8081`) and re-run `docker compose up -d`.
+- **MySQL authentication or `Public Key Retrieval is not allowed` errors:** Ensure `SPRING_DATASOURCE_URL` includes `allowPublicKeyRetrieval=true&useSSL=false` (already configured in `docker-compose.yml` and `k8s/01-configmap.yaml`) and verify `.env` passwords match the initialized `mysql_data` volume. If credentials changed after initial volume creation, recreate the volume with `docker compose down -v` (destroys local DB data).
+- **Backend cannot connect on startup:** Verify `food-mysql` is `healthy` via `docker compose ps` and check `docker compose logs mysql backend`.
+- **Frontend returns `Backend unavailable`:** Verify `food-backend` is running and healthy, and check `docker compose logs frontend` for Nginx upstream errors.
+
+---
+
 # SET B — ESE Question Paper SSED (AI316B)
 
 ## Task: Deployment of Fullstack Applications in Kubernetes
